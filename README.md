@@ -30,6 +30,7 @@ return {
         --padding = 25,
         --line_height = 28,
         --font_size = 24,
+        --font = "Input Mono", -- optional installed font family
         --shadow = true,
         --traffic_lights = false, -- set to true for macOS-style window controls
         --show_file_path = false, -- show the buffer's relative file path in a header
@@ -52,6 +53,8 @@ To capture an entire buffer, run `:Snapshot` in Normal mode. An explicit line ra
 Set `show_file_path = true` in setup or run `:Snapshot {"show_file_path":true}` to show the file path above the code for a named file buffer. The path is relative to Neovim's global working directory when the plugin loads, usually the directory you launched Neovim from. Files on a different Windows drive or network share use their absolute path.
 When `traffic_lights` is enabled, the file path appears to the right of the controls in that header.
 With `traffic_lights` disabled, a divider separates the path from the code.
+
+Set `font` to an installed font family name in setup or run `:Snapshot {"font":"Input Mono"}` for one capture. The chosen font applies to code, line numbers, and the file path header. Snapshots use JetBrains Mono by default.
 
 Use `snapshot_dir` to choose the directory for timestamped PNGs. Set `output_path` to an explicit image file, an existing directory, or a new directory marked by a trailing slash. JPEG output flattens transparency onto white.
 

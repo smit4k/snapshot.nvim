@@ -200,6 +200,24 @@ fn renders_file_path_beside_the_traffic_lights_in_one_row() {
 }
 
 #[test]
+fn reports_an_unknown_system_font_family() {
+    let fixture = Fixture::new();
+    let font = "Snapshot Test Missing Font Family";
+    let input = json!({
+        "lines": [{ "text": "A", "spans": [] }],
+        "config": { "font": font, "output_path": "image.png", "clipboard": false },
+    });
+    let result = fixture.run(&input.to_string());
+    assert!(!result.status.success());
+    let error = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        error.contains(&format!("System font family {font:?} was not found")),
+        "{error}"
+    );
+    assert!(!fixture.directory.join("image.png").exists());
+}
+
+#[test]
 fn output_path_with_trailing_separator_creates_a_png_in_the_directory() {
     let fixture = Fixture::new();
     let path = fixture.render(json!({

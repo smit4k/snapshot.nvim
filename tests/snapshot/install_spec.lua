@@ -48,6 +48,13 @@ local ok, failure = pcall(function()
   vim.fn.delete(font)
   snapshot.setup()
   assert(cargo_calls == 3 and vim.fn.filereadable(font) == 1, "Setup must repair a missing font")
+
+  vim.fn.delete(font)
+  fail_font = true
+  snapshot.setup({ font = "Input Mono" })
+  assert(cargo_calls == 3, "Setup with a system font should reuse the installed generator")
+  assert(snapshot.install(), "A system font should allow installation without the default font")
+  assert(vim.fn.filereadable(font) == 0)
 end)
 
 vim.fn.executable = executable

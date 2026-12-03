@@ -92,8 +92,9 @@ assert(payload.file_path == nil, "File paths are hidden by default")
 vim.cmd("Snapshot")
 assert(#payload.lines == 3 and payload.config.start_line == 1, vim.inspect(payload))
 
-vim.cmd('2Snapshot {"start_line":99}')
+vim.cmd('2Snapshot {"start_line":99,"font":"Input Mono"}')
 assert(payload.config.start_line == 99, vim.inspect(payload))
+assert(payload.config.font == "Input Mono", vim.inspect(payload))
 
 assert(snapshot.snapshot() == saved_path, "Snapshot must preserve spaces in its output path")
 assert(warnings[#warnings] == "Clipboard unavailable", "Generator warnings must remain separate from stdout")

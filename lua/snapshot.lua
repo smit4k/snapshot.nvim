@@ -60,6 +60,7 @@ end
 ---@field padding number? Padding around the code (default: 25)
 ---@field line_height number? Height of each line in pixels (default: 28)
 ---@field font_size number? Font size in pixels (default: 24)
+---@field font string? Installed font family name (default: JetBrains Mono)
 ---@field background string? Background color in hex format (default: from Normal highlight group)
 ---@field foreground string? Default text color in hex format (default: from Normal highlight group)
 ---@field clipboard boolean? Enable saving snapshot to clipboard
@@ -91,7 +92,7 @@ local M = {}
 ---@type Config
 M.config = config
 
-local VERSION = "v0.1.7"
+local VERSION = "v0.1.8"
 local FONT_NAME = "JetBrainsMono-Regular.ttf"
 
 --- Read the installed version from the .version file in the release directory.
@@ -111,7 +112,8 @@ end
 M.setup = function(args)
   M.config = vim.tbl_deep_extend("force", M.config, args or {})
 
-  if vim.fn.executable(generator_path) ~= 1 or vim.fn.getfsize(release_dir .. FONT_NAME) <= 0 then
+  local missing_default_font = not M.config.font and vim.fn.getfsize(release_dir .. FONT_NAME) <= 0
+  if vim.fn.executable(generator_path) ~= 1 or missing_default_font then
     vim.notify("snapshot.nvim: binary or font not found, installing...", vim.log.levels.INFO)
     M.install()
     return
@@ -187,7 +189,7 @@ M.install = function()
     return false
   end
 
-  if vim.fn.getfsize(dest_dir .. FONT_NAME) <= 0 then
+  if not M.config.font and vim.fn.getfsize(dest_dir .. FONT_NAME) <= 0 then
     vim.notify("Downloading font...", vim.log.levels.INFO)
     local font_url = "https://github.com/JetBrains/JetBrainsMono/releases/download/v2.304/JetBrainsMono-2.304.zip"
     local font_zip = vim.fn.tempname() .. ".zip"

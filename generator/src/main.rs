@@ -1,10 +1,11 @@
 mod shadow;
 mod utils;
 
-use ab_glyph::{Font, FontRef, FontVec, PxScale};
+use ab_glyph::{Font, FontArc, FontVec, PxScale};
 use anyhow::{anyhow, ensure, Context, Result};
 use arboard::Clipboard;
 use chrono::offset::Local;
+use fontdb::{Database, Family, Query};
 use image::{ImageBuffer, ImageEncoder, ImageFormat, Pixel, Rgba, RgbaImage};
 use imageproc::drawing::{draw_filled_rect_mut, draw_text_mut};
 use imageproc::rect::Rect;
@@ -58,6 +59,8 @@ struct Config {
     line_height: f32,
     #[serde(default = "default_font_size")]
     font_size: f32,
+    #[serde(default)]
+    font: Option<String>,
     #[serde(default = "default_background")]
     background: String,
     #[serde(default = "default_foreground")]
@@ -170,7 +173,7 @@ struct PreparedLayout<'a> {
 
 struct FilePathHeader<'a> {
     text: &'a str,
-    font: FontRef<'static>,
+    font: FontArc,
     scale: PxScale,
     x: u32,
 }
@@ -183,7 +186,7 @@ fn render_scale(scale: f32) -> f32 {
     }
 }
 
-fn font_path() -> Result<PathBuf> {
+fn default_font_path() -> Result<PathBuf> {
     let current_exe = std::env::current_exe().context("Failed to locate generator binary")?;
     let parent = current_exe
         .parent()
@@ -191,15 +194,40 @@ fn font_path() -> Result<PathBuf> {
     Ok(parent.join("JetBrainsMono-Regular.ttf"))
 }
 
-fn load_font() -> Result<FontVec> {
-    let path = font_path()?;
-    let font_data = std::fs::read(&path).with_context(|| {
+fn load_named_font(fonts: &Database, family: &str) -> Result<FontArc> {
+    let face = fonts
+        .query(&Query {
+            families: &[Family::Name(family)],
+            ..Query::default()
+        })
+        .with_context(|| format!("System font family {family:?} was not found"))?;
+    let font = fonts
+        .with_face_data(face, |data, index| {
+            FontVec::try_from_vec_and_index(data.to_vec(), index)
+        })
+        .with_context(|| format!("Failed to read system font {family:?}"))?
+        .with_context(|| format!("Failed to load system font {family:?}"))?;
+    Ok(font.into())
+}
+
+fn load_font(family: Option<&str>) -> Result<FontArc> {
+    if let Some(family) = family {
+        let family = family.trim();
+        ensure!(!family.is_empty(), "Font family must not be empty");
+        let mut fonts = Database::new();
+        fonts.load_system_fonts();
+        return load_named_font(&fonts, family);
+    }
+
+    let path = default_font_path()?;
+    let font_data = fs::read(&path).with_context(|| {
         format!(
             "Font not found at {}. Please reinstall the plugin to download the font.",
             path.display()
         )
     })?;
-    FontVec::try_from_vec(font_data).context("Failed to load font")
+    FontArc::try_from_vec(font_data)
+        .with_context(|| format!("Failed to load font at {}", path.display()))
 }
 
 fn build_render_config(config: &Config) -> Result<RenderConfig> {
@@ -318,7 +346,7 @@ where
 fn measure_layout<'a>(
     input: &'a Input,
     render: &RenderConfig,
-    font: &FontVec,
+    font: &FontArc,
 ) -> Result<PreparedLayout<'a>> {
     let lines = &input.lines;
     let config = &input.config;
@@ -369,8 +397,12 @@ fn measure_layout<'a>(
         ));
     }
     let file_path_header = if let Some(text) = file_path {
-        let font = FontRef::try_from_slice(include_bytes!("../fonts/JetBrainsMono-ExtraBold.ttf"))
-            .context("Failed to load file path font")?;
+        let font = if config.font.is_some() {
+            font.clone()
+        } else {
+            FontArc::try_from_slice(include_bytes!("../fonts/JetBrainsMono-ExtraBold.ttf"))
+                .context("Failed to load file path font")?
+        };
         let mut x = (f64::from(render.scaled_padding) + line_number_width).round();
         if config.traffic_lights {
             // Use the largest corner radius the card height allows while the width is still unknown.
@@ -429,7 +461,7 @@ fn render_card(
     layout: &PreparedLayout<'_>,
     config: &Config,
     render: &RenderConfig,
-    font: &FontVec,
+    font: &FontArc,
 ) -> RgbaImage {
     let mut image = ImageBuffer::from_pixel(layout.width, layout.height, render.bg_color);
     let code_x = f64::from(render.scaled_padding) + layout.line_number_width;
@@ -689,7 +721,7 @@ fn save_image(image: &RgbaImage, config: &Config) -> Result<PathBuf> {
 
 fn generate_image(input: Input) -> Result<()> {
     let render = build_render_config(&input.config)?;
-    let font = load_font()?;
+    let font = load_font(input.config.font.as_deref())?;
 
     let layout = measure_layout(&input, &render, &font)?;
     let card = render_card(&layout, &input.config, &render, &font);
@@ -720,9 +752,12 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::{
-        apply_card_effects, build_render_config, normalize_index, normalize_span_range,
-        render_scale, save_generated_png, Config, PreparedLine, PreparedSegment,
+        apply_card_effects, build_render_config, load_named_font, normalize_index,
+        normalize_span_range, render_scale, save_generated_png, Config, PreparedLine,
+        PreparedSegment,
     };
+    use ab_glyph::Font;
+    use fontdb::Database;
     use image::{Rgba, RgbaImage};
 
     fn base_config() -> Config {
@@ -733,6 +768,7 @@ mod tests {
             padding: 25,
             line_height: 28.0,
             font_size: 24.0,
+            font: None,
             background: "#282c34".to_string(),
             foreground: "#abb2bf".to_string(),
             clipboard: false,
@@ -744,6 +780,16 @@ mod tests {
             outer_background: "#ffffff".to_string(),
             outer_padding: 15,
         }
+    }
+
+    #[test]
+    fn loads_a_font_by_its_family_name() {
+        let font_data = include_bytes!("../fonts/JetBrainsMono-ExtraBold.ttf");
+        let mut fonts = Database::new();
+        fonts.load_font_data(font_data.to_vec());
+
+        let font = load_named_font(&fonts, "JetBrains Mono").unwrap();
+        assert!(font.font_data() == font_data);
     }
 
     #[test]
