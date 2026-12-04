@@ -44,6 +44,8 @@ struct Span {
 struct Line {
     text: String,
     spans: Vec<Span>,
+    #[serde(default)]
+    indent_guides: Vec<usize>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -461,10 +463,11 @@ fn measure_layout<'a>(
 
 fn render_card(
     layout: &PreparedLayout<'_>,
-    config: &Config,
+    input: &Input,
     render: &RenderConfig,
     font: &FontArc,
 ) -> RgbaImage {
+    let config = &input.config;
     let mut image = ImageBuffer::from_pixel(layout.width, layout.height, render.bg_color);
     let code_x = f64::from(render.scaled_padding) + layout.line_number_width;
     if let Some(header) = &layout.file_path_header {
@@ -499,7 +502,15 @@ fn render_card(
     }
 
     let code_top = layout.header_height + render.scaled_padding;
-    for (line_idx, line) in layout.lines.iter().enumerate() {
+    let space_width = measure_text_width(" ", &font.as_scaled(render.scale));
+    let guide_width = ((render.render_scale.round() as u32).max(1)).min(space_width as u32);
+    let guide_right = layout.width - render.scaled_padding;
+    let mut guide_tint = render.default_fg;
+    guide_tint[3] /= 4;
+    let mut guide_color = render.bg_color;
+    guide_color.blend(&guide_tint);
+
+    for (line_idx, (line, source)) in layout.lines.iter().zip(&input.lines).enumerate() {
         let y = code_top as i32 + (line_idx as f32 * render.scaled_line_height) as i32;
         if config.line_numbers {
             let number = config.start_line + line_idx;
@@ -514,6 +525,27 @@ fn render_card(
                 font,
                 &line_num,
             );
+        }
+
+        if guide_width > 0 && !source.indent_guides.is_empty() {
+            let next_y =
+                code_top as i32 + ((line_idx + 1) as f32 * render.scaled_line_height) as i32;
+            let indent = source.text.bytes().take_while(|&byte| byte == b' ').count();
+            if next_y > y {
+                for &column in &source.indent_guides {
+                    let x = (code_x + column as f64 * space_width).round() as u32;
+                    if (column >= indent && indent < source.text.len())
+                        || x.saturating_add(guide_width) > guide_right
+                    {
+                        continue;
+                    }
+                    draw_filled_rect_mut(
+                        &mut image,
+                        Rect::at(x as i32, y).of_size(guide_width, (next_y - y) as u32),
+                        guide_color,
+                    );
+                }
+            }
         }
 
         let mut x = code_x;
@@ -726,7 +758,7 @@ fn generate_image(input: Input) -> Result<()> {
     let font = load_font(input.config.font.as_deref())?;
 
     let layout = measure_layout(&input, &render, &font)?;
-    let card = render_card(&layout, &input.config, &render, &font);
+    let card = render_card(&layout, &input, &render, &font);
     let card = apply_card_effects(card, &input.config, &render, layout.traffic_light_center_y);
     let image = finalize_output(&card, &input.config, &render);
 

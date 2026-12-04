@@ -100,6 +100,55 @@ fn renders_png_with_expected_dimensions_and_colors() {
 }
 
 #[test]
+fn draws_aligned_indent_guides_continuously_across_blank_lines() {
+    let fixture = Fixture::new();
+    let mut input = json!({
+        "lines": [
+            { "text": "    A", "spans": [] },
+            { "text": "        A", "spans": [] },
+            { "text": "", "spans": [] },
+            { "text": "    A", "spans": [] },
+            { "text": "A", "spans": [] },
+        ],
+        "config": {
+            "scale": 1, "font_size": 20, "line_height": 18.5, "padding": 2,
+            "outer_padding": 0, "border_radius": 0, "shadow": false,
+            "background": "#000000", "foreground": "#ffffff",
+            "output_path": "plain.png", "clipboard": false,
+        },
+    });
+    let plain = image::open(fixture.render(input.clone()))
+        .unwrap()
+        .to_rgba8();
+
+    input["config"]["output_path"] = json!("guides.png");
+    input["lines"][0]["indent_guides"] = json!([0, 4]);
+    input["lines"][1]["indent_guides"] = json!([0, 4]);
+    input["lines"][2]["indent_guides"] = json!([0, 1000]);
+    input["lines"][3]["indent_guides"] = json!([0]);
+    let guides = image::open(fixture.render(input)).unwrap().to_rgba8();
+
+    assert_eq!(guides.dimensions(), plain.dimensions());
+    let changed_columns = |y| {
+        (0..plain.width())
+            .filter(|&x| plain.get_pixel(x, y) != guides.get_pixel(x, y))
+            .collect::<Vec<_>>()
+    };
+    let nested = changed_columns(20);
+    assert_eq!(nested.len(), 2);
+    assert_eq!(nested[0], 2);
+    for y in 2..76 {
+        let expected = if (20..39).contains(&y) {
+            &nested
+        } else {
+            &[2][..]
+        };
+        assert_eq!(changed_columns(y), expected, "guide columns at y={y}");
+    }
+    assert!(changed_columns(76).is_empty());
+}
+
+#[test]
 fn renders_file_path_in_a_separate_header_above_numbered_code() {
     let fixture = Fixture::new();
     let mut input = json!({

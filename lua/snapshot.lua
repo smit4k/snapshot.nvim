@@ -68,6 +68,7 @@ end
 ---@field traffic_lights boolean? Show macOS-style window controls above the code (default: false)
 ---@field show_file_path boolean? Show the captured buffer's relative file path in a header (default: false)
 ---@field line_numbers boolean? Show line numbers (default: false)
+---@field indent_guides boolean? Show indentation guides (default: false)
 ---@field start_line number? Starting line number (default: first captured line)
 ---@field border_radius number? Corner radius in pixels (default: 5)
 ---@field outer_background string? Background color outside the code card in hex format (default: "#ffffff")
@@ -82,6 +83,7 @@ local config = {
   traffic_lights = false,
   show_file_path = false,
   line_numbers = false,
+  indent_guides = false,
   border_radius = 5,
   outer_background = "#ffffff",
   outer_padding = 15,
@@ -348,13 +350,55 @@ local function crop_visual_lines(lines, first, last, mode)
   return start_columns
 end
 
+local function add_indent_guides(captured, lines, start_columns)
+  local previous_row, previous_guides = 0, {}
+  for i, text in ipairs(lines) do
+    local whitespace = text:match("^[ \t]*")
+    if #whitespace < #text then
+      local line = captured[i]
+      local start_col = start_columns and start_columns[i] or 0
+      local visible_end = start_col + #line.text
+      local indent = vim.fn.strdisplaywidth(whitespace)
+      local guides, col = {}, 0
+      while col < indent and col < visible_end do
+        local next_col = col + vim.fn.shiftwidth(col)
+        if next_col > indent then
+          break
+        end
+        if col >= start_col then
+          guides[#guides + 1] = col - start_col
+        end
+        col = next_col
+      end
+      line.indent_guides = #guides > 0 and guides or nil
+
+      if i > previous_row + 1 and #previous_guides > 0 and #guides > 0 then
+        local visible = {}
+        for _, guide in ipairs(guides) do
+          visible[guide] = true
+        end
+        local shared = vim.tbl_filter(function(guide)
+          return visible[guide]
+        end, previous_guides)
+        if #shared > 0 then
+          for row = previous_row + 1, i - 1 do
+            captured[row].indent_guides = shared
+          end
+        end
+      end
+      previous_row, previous_guides = i, guides
+    end
+  end
+end
+
 --- Generate a snapshot image from the current buffer or a command range.
 ---@param opts table? Optional configuration overrides
 ---@param range table? Command line range and optional Visual selection
 M.snapshot = function(opts, range)
-  opts = opts or {}
+  local final_config = vim.tbl_deep_extend("force", M.config, opts or {})
   local bufnr = vim.api.nvim_get_current_buf()
   local start_line_num = range and range.line1 or 1
+  final_config.start_line = final_config.start_line or start_line_num
   local lines = vim.api.nvim_buf_get_lines(bufnr, start_line_num - 1, range and range.line2 or -1, false)
   local buffer_json = require("snapshot.json").build_snapshot_json(bufnr, lines, start_line_num - 1)
   local start_columns
@@ -368,10 +412,9 @@ M.snapshot = function(opts, range)
   for i, line in ipairs(buffer_json) do
     expand_tabs(line, start_columns and start_columns[i] or 0)
   end
-
-  -- Merge config with opts
-  local final_config = vim.tbl_deep_extend("force", M.config, opts)
-  final_config.start_line = final_config.start_line or start_line_num
+  if final_config.indent_guides then
+    add_indent_guides(buffer_json, lines, start_columns)
+  end
 
   -- Resolve background and foreground from the editor's Normal highlight group
   -- if the user hasn't explicitly configured them.

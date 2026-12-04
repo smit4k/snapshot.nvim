@@ -9,7 +9,7 @@
 ## Features
 
 - 📸 Code screenshots with syntax highlighting
-- 🎨 Customizable settings (line numbers, padding, shadow, render scale, etc.)
+- 🎨 Customizable settings (line numbers, indentation guides, padding, shadow, render scale, etc.)
 - ⚡️ Blazingly fast Rust renderer
 
 ## Installation
@@ -35,6 +35,7 @@ return {
         --traffic_lights = false, -- set to true for macOS-style window controls
         --show_file_path = false, -- show the buffer's relative file path in a header
         --line_numbers = false,
+        --indent_guides = false,
         --start_line = 1, -- override the first captured line number
         --border_radius = 5,
         --outer_background = "#ffffff", -- use #00000000 for transparent
@@ -55,6 +56,8 @@ When `traffic_lights` is enabled, the file path appears to the right of the cont
 With `traffic_lights` disabled, a divider separates the path from the code.
 
 Set `font` to an installed font family name in setup or run `:Snapshot {"font":"Input Mono"}` for one capture. The chosen font applies to code, line numbers, and the file path header. Snapshots use JetBrains Mono by default.
+
+Set `indent_guides = true` in setup or run `:Snapshot {"indent_guides":true}` for one capture. Guides follow the buffer's `shiftwidth` and tab settings. A guide continues across blank lines when both surrounding lines share that indentation level.
 
 Use `snapshot_dir` to choose the directory for timestamped PNGs. Set `output_path` to an explicit image file, an existing directory, or a new directory marked by a trailing slash. JPEG output flattens transparency onto white.
 

@@ -107,6 +107,7 @@ local tabbed = { "\t\tcallback()", "é\tX" }
 vim.api.nvim_buf_set_lines(0, 0, -1, false, tabbed)
 vim.cmd("Snapshot")
 assert(payload.lines[1].text == "        callback()", vim.inspect(payload.lines[1]))
+assert(payload.lines[1].indent_guides == nil, "Indent guides are hidden by default")
 assert(payload.lines[2].text == "é   X", vim.inspect(payload.lines[2]))
 local span = payload.lines[2].spans[1]
 assert(span.start == 5 and span["end"] == 6 and span.fg == "#123456", vim.inspect(span))
@@ -119,8 +120,48 @@ span = payload.lines[1].spans[1]
 assert(span.start == 3 and span["end"] == 4, vim.inspect(span))
 
 vim.bo.vartabstop = "2,3"
-vim.cmd("1Snapshot")
+vim.bo.shiftwidth = 0
+vim.cmd('1Snapshot {"indent_guides":true}')
 assert(payload.lines[1].text == "     callback()", vim.inspect(payload.lines[1]))
+assert(vim.deep_equal(payload.lines[1].indent_guides, { 0, 2 }), vim.inspect(payload.lines[1]))
+
+vim.bo.vartabstop = ""
+vim.bo.shiftwidth = 2
+vim.api.nvim_buf_set_lines(0, 0, -1, false, { " \t  first()", "   second()", "code    rest()" })
+vim.cmd('Snapshot {"indent_guides":true}')
+assert(vim.deep_equal(payload.lines[1].indent_guides, { 0, 2, 4 }), vim.inspect(payload.lines[1]))
+assert(vim.deep_equal(payload.lines[2].indent_guides, { 0 }), vim.inspect(payload.lines[2]))
+assert(payload.lines[3].indent_guides == nil, vim.inspect(payload.lines[3]))
+
+vim.api.nvim_win_set_cursor(0, { 1, 1 })
+vim.api.nvim_feedkeys(
+  vim.api.nvim_replace_termcodes('v$:Snapshot {"indent_guides":true}<CR>', true, false, true),
+  "nx",
+  false
+)
+assert(payload.lines[1].text == "     first()", vim.inspect(payload.lines[1]))
+assert(vim.deep_equal(payload.lines[1].indent_guides, { 1, 3 }), vim.inspect(payload.lines[1]))
+
+vim.api.nvim_buf_set_lines(0, 0, -1, false, {
+  "",
+  "  outer()",
+  "    inner()",
+  "",
+  "        ",
+  "  other()",
+  "",
+  "unindented()",
+  "",
+})
+vim.cmd('Snapshot {"indent_guides":true}')
+assert(
+  vim.deep_equal(payload.lines[4], { text = "", spans = {}, indent_guides = { 0 } }),
+  vim.inspect(payload.lines[4])
+)
+assert(vim.deep_equal(payload.lines[5].indent_guides, { 0 }), vim.inspect(payload.lines[5]))
+assert(payload.lines[1].indent_guides == nil, vim.inspect(payload.lines[1]))
+assert(payload.lines[7].indent_guides == nil, vim.inspect(payload.lines[7]))
+assert(payload.lines[9].indent_guides == nil, vim.inspect(payload.lines[9]))
 
 payload = nil
 local message
