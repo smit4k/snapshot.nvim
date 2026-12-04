@@ -171,9 +171,9 @@ fn renders_file_path_beside_the_traffic_lights_in_one_row() {
     let rendered = image::open(path).unwrap().to_rgba8();
 
     assert_eq!(rendered.height(), 32 + 24 + 4);
-    assert_eq!(*rendered.get_pixel(60, 16), Rgba([40, 200, 64, 255]));
+    assert_eq!(*rendered.get_pixel(62, 16), Rgba([40, 200, 64, 255]));
 
-    let path_x = 78;
+    let path_x = 81;
     let mut expected = RgbaImage::from_pixel(rendered.width() - path_x, 32, Rgba([0, 0, 0, 255]));
     let extra_bold =
         FontRef::try_from_slice(include_bytes!("../fonts/JetBrainsMono-ExtraBold.ttf")).unwrap();

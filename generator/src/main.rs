@@ -22,8 +22,9 @@ const SHADOW_BLUR_SIGMA: f32 = 20.0;
 const MAX_IMAGE_PIXELS: u64 = 40_000_000;
 const MAX_SCALED_FONT_SIZE: f32 = 4096.0;
 const LINE_NUMBER_COLOR_HEX: &str = "#5c6370";
-const TRAFFIC_LIGHT_SPACING: f32 = 20.0;
-const TRAFFIC_LIGHT_RADIUS: f32 = 6.0;
+const TRAFFIC_LIGHT_SPACING: f32 = 23.0;
+const TRAFFIC_LIGHT_RADIUS: f32 = 7.0;
+const TRAFFIC_LIGHT_INSET: f32 = 9.0;
 const TITLE_BAR_HEIGHT: f32 = 32.0;
 
 #[derive(Debug, Deserialize)]
@@ -391,11 +392,17 @@ fn measure_layout<'a>(
         + padding
         + u64::from(header_height);
     let mut width = u64::from((max_content_width + line_number_width).ceil() as u32) + padding;
-    if config.traffic_lights {
-        width = width.max(u64::from(
-            (TRAFFIC_LIGHT_SPACING * 4.0 * render.render_scale).ceil() as u32,
-        ));
-    }
+    let traffic_lights_right = if config.traffic_lights {
+        // Reserve enough room for both ends of the row to clear the largest possible corner arcs.
+        let corner_radius = u64::from(render.scaled_border_radius).min(height / 2) as f32;
+        let first_x =
+            first_traffic_light_x(render.render_scale, corner_radius, traffic_light_center_y);
+        let last_x = first_x + 2.0 * TRAFFIC_LIGHT_SPACING * render.render_scale;
+        width = width.max(u64::from((last_x + first_x).ceil() as u32));
+        Some(last_x + TRAFFIC_LIGHT_RADIUS * render.render_scale)
+    } else {
+        None
+    };
     let file_path_header = if let Some(text) = file_path {
         let font = if config.font.is_some() {
             font.clone()
@@ -404,13 +411,8 @@ fn measure_layout<'a>(
                 .context("Failed to load file path font")?
         };
         let mut x = (f64::from(render.scaled_padding) + line_number_width).round();
-        if config.traffic_lights {
-            // Use the largest corner radius the card height allows while the width is still unknown.
-            let corner_radius = u64::from(render.scaled_border_radius).min(height / 2) as f32;
-            let first_x =
-                first_traffic_light_x(render.render_scale, corner_radius, traffic_light_center_y);
-            let after_lights = first_x
-                + (2.0 * TRAFFIC_LIGHT_SPACING + TRAFFIC_LIGHT_RADIUS + 12.0) * render.render_scale;
+        if let Some(right) = traffic_lights_right {
+            let after_lights = right + 12.0 * render.render_scale;
             x = x.max(f64::from(after_lights.ceil()));
         }
         let path_width = measure_text_width(text, &font.as_scaled(file_path_scale)).max(1.0);
@@ -537,7 +539,7 @@ fn first_traffic_light_x(scale: f32, corner_radius: f32, center_y: f32) -> f32 {
     let inner_radius = (corner_radius - TRAFFIC_LIGHT_RADIUS * scale - 1.0).max(0.0);
     let corner_dy = (corner_radius - center_y).max(0.0);
     let corner_dx = (inner_radius.powi(2) - corner_dy.powi(2)).max(0.0).sqrt();
-    (TRAFFIC_LIGHT_SPACING * scale).max(corner_radius - corner_dx)
+    ((TRAFFIC_LIGHT_INSET + TRAFFIC_LIGHT_RADIUS) * scale).max(corner_radius - corner_dx)
 }
 
 fn draw_traffic_lights(image: &mut RgbaImage, scale: f32, border_radius: u32, center_y: f32) {
@@ -808,10 +810,12 @@ mod tests {
         let card = apply_card_effects(card, &config, &render, 24.0);
 
         assert_eq!(render.scaled_title_bar_height, 48);
-        assert_eq!(*card.get_pixel(30, 24), Rgba([255, 95, 87, 255]));
-        assert_eq!(*card.get_pixel(60, 24), Rgba([254, 188, 46, 255]));
-        assert_eq!(*card.get_pixel(90, 24), Rgba([40, 200, 64, 255]));
-        assert_eq!(*card.get_pixel(30, 48), render.bg_color);
+        assert_eq!(*card.get_pixel(24, 24), Rgba([255, 95, 87, 255]));
+        assert_eq!(*card.get_pixel(58, 24), Rgba([254, 188, 46, 255]));
+        assert_eq!(*card.get_pixel(93, 24), Rgba([40, 200, 64, 255]));
+        assert_eq!(*card.get_pixel(12, 24), render.bg_color);
+        assert_ne!(*card.get_pixel(13, 24), render.bg_color);
+        assert_eq!(*card.get_pixel(24, 48), render.bg_color);
     }
 
     #[test]
